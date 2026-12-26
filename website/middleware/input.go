@@ -39,6 +39,7 @@ func InputMiddleware(cfg config.Config, status util.StreamValuer[radio.Status], 
 				NavBar:          publicNavBar,
 				AdminNavBar:     adminNavBar.WithUser(user),
 				Theme:           theme.Name,
+				CookieTheme:     theme.CookieThemeName,
 				OverrideDJ:      theme.OverrideDJ,
 				OverrideHoliday: theme.OverrideHoliday,
 			}
@@ -87,6 +88,8 @@ type Input struct {
 	AdminNavBar navbar.NavBar
 	// Theme is the current theme being rendered
 	Theme radio.ThemeName
+	// CookieTheme is the theme selected by the user's preferences, if any
+	CookieTheme radio.ThemeName
 	// OverrideDJ is true if the user has enabled overriding DJ themes
 	OverrideDJ bool
 	// OverrideHoliday is true if the user has enabled overriding holiday themes

@@ -58,7 +58,7 @@ func TestStream(t *testing.T) {
 	server := httptest.NewUnstartedServer(stream)
 	server.Config.BaseContext = func(l net.Listener) context.Context { return ctx }
 	server.Config.ConnContext = func(ctx context.Context, c net.Conn) context.Context {
-		return templates.SetTheme(ctx, "json", false, false)
+		return templates.SetTheme(ctx, "json", "json", false, false)
 	}
 	server.Start()
 
@@ -175,7 +175,7 @@ func TestStreamSlowSub(t *testing.T) {
 		},
 	}
 
-	ctx := templates.SetThemeOverride(context.Background(), "default", false, false)
+	ctx := templates.SetThemeOverride(context.Background(), "default", "default", false, false)
 	stream := NewStream(ctx, exec)
 
 	req := httptest.NewRequest(http.MethodGet, "/", nil)

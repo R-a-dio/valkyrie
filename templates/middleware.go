@@ -140,7 +140,7 @@ func ThemeCtx(tv *ThemeValues) func(http.Handler) http.Handler {
 				}
 			}
 
-			ctx := SetTheme(r.Context(), themeResolved, overrideDj, overrideHoliday)
+			ctx := SetTheme(r.Context(), themeResolved, themeName, overrideDj, overrideHoliday)
 
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
@@ -149,6 +149,7 @@ func ThemeCtx(tv *ThemeValues) func(http.Handler) http.Handler {
 
 type ThemeCtxValue struct {
 	Name            radio.ThemeName
+	CookieThemeName radio.ThemeName
 	OverrideDJ      bool
 	OverrideHoliday bool
 }
@@ -158,7 +159,7 @@ type ThemeCtxValue struct {
 func ThemeCtxSimple(theme radio.ThemeName) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			ctx := SetTheme(r.Context(), theme, false, false)
+			ctx := SetTheme(r.Context(), theme, theme, false, false)
 			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
@@ -204,41 +205,45 @@ func GetTheme(ctx context.Context) ThemeCtxValue {
 }
 
 // SetTheme sets a theme in the context given, does nothing if a theme already exists
-func SetTheme(ctx context.Context, theme radio.ThemeName, override_dj, override_holiday bool) context.Context {
+func SetTheme(ctx context.Context, theme, cookieTheme radio.ThemeName, override_dj, override_holiday bool) context.Context {
 	if exists := ctx.Value(themeKey{}); exists != nil {
 		return ctx
 	}
 
-	return SetThemeOverride(ctx, theme, override_dj, override_holiday)
+	return SetThemeOverride(ctx, theme, cookieTheme, override_dj, override_holiday)
 }
 
 // SetThemeOverride sets a theme in the context given, even if one already exists
-func SetThemeOverride(ctx context.Context, theme radio.ThemeName, override_dj, override_holiday bool) context.Context {
+func SetThemeOverride(ctx context.Context, theme, cookieTheme radio.ThemeName, override_dj, override_holiday bool) context.Context {
 	return context.WithValue(ctx, themeKey{}, ThemeCtxValue{
 		Name:            theme,
+		CookieThemeName: cookieTheme,
 		OverrideDJ:      override_dj,
 		OverrideHoliday: override_holiday,
 	})
 }
 
-func SetThemeHandler(cookieName string) http.Handler {
+func SetThemeHandler(cookieName string, tv *ThemeValues) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		// get the theme value from the url query, we do not want to call ParseForm
 		// because otherwise we populate a whole bunch of fields on the request that
 		// we might want to proxy back into the server later
 		query := r.URL.Query()
-		theme := radio.ThemeName(query.Get("theme")) // TODO: use a resolver here?
+		cookieTheme := radio.ThemeName(query.Get("theme"))
 		override_dj := query.Has("override-dj")
 		override_holiday := query.Has("override-holiday")
 
 		http.SetCookie(w, &http.Cookie{
 			Name:     cookieName,
-			Value:    cookieEncode(theme, override_dj, override_holiday),
+			Value:    cookieEncode(cookieTheme, override_dj, override_holiday),
 			Path:     "/",
 			SameSite: http.SameSiteStrictMode,
 			Expires:  time.Now().Add(time.Hour * 24 * 400),
 			HttpOnly: true,
 		})
+		
+		// resolve the theme
+		theme := tv.decideWithValues(cookieTheme, override_dj, override_holiday)
 
 		// redirect the request back to where we came from, this isn't guaranteed to work but
 		// should have a pretty high chance of working
@@ -260,7 +265,7 @@ func SetThemeHandler(cookieName string) http.Handler {
 		r.Header.Del("Hx-Request")
 		// and change the theme so the new page actually uses our new theme set
 		r = r.WithContext(
-			SetThemeOverride(r.Context(), theme, override_dj, override_holiday),
+			SetThemeOverride(r.Context(), theme, cookieTheme, override_dj, override_holiday),
 		)
 
 		// then redirect the request internally to the top of the stack

@@ -196,7 +196,7 @@ func Execute(ctx context.Context, cfg config.Config) error {
 	// register assets version function for inside of the templates
 	//templateFuncs.UpdateWithVersion(functions.NewWithVersionFunc(ctx, assetsPrefix, assetsFs))
 
-	r.Handle("/set-theme", templates.SetThemeHandler(templates.ThemeCookieName))
+	r.Handle("/set-theme", templates.SetThemeHandler(templates.ThemeCookieName, themeValues))
 
 	// version 0 of the api (the legacy PHP version)
 	// it's mostly self-contained to the /api/* route, except for /request that

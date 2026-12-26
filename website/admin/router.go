@@ -140,6 +140,7 @@ func Route(ctx context.Context, s State) func(chi.Router) {
 
 		r.Handle("/set-theme", templates.SetThemeHandler(
 			templates.ThemeAdminCookieName,
+			s.ThemeConfig,
 		))
 		r.HandleFunc("/", s.GetHome)
 		r.Get("/profile", s.GetProfile)
