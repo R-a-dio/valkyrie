@@ -1,0 +1,28 @@
+// Kafel seccomp policy for nsjail-wrapped ffmpeg/ffprobe.
+//
+// Allow everything, except for the calls listed below.
+
+POLICY valkyrie_ff_kill {
+  KILL {
+    // --- namespace / chroot escape primitives ---
+    mount, umount2, pivot_root, chroot,
+    setns, unshare, setdomainname, sethostname,
+    // --- capability / privilege escalation ---
+    capset, setresuid, setresgid, setuid, setgid, setreuid, setregid,
+    // --- process / kernel introspection ---
+    ptrace, process_vm_readv, process_vm_writev,
+    perf_event_open, bpf, userfaultfd,
+    keyctl, add_key, request_key,
+    // --- raw device / low-level I/O ---
+    iopl, ioperm, modify_ldt, kexec_load, reboot, swapon, swapoff,
+    // --- privileged management ---
+    acct, quotactl, chown, lchown, fchown, fchownat, mknod, mknodat,
+    init_module, finit_module, delete_module, setxattr, lsetxattr,
+    fsetxattr, removexattr, lremovexattr, fremovexattr,
+    // --- network (never needed; no iface exists anyway) ---
+    socket, socketpair, socketcall, connect, bind, listen, accept, accept4,
+    sendto, sendmsg, sendmmsg, send, recvfrom, recvmsg, recvmmsg, recv,
+    shutdown, getsockname, getpeername, setsockopt, getsockopt, socketpair2
+  }
+}
+USE valkyrie_ff_kill DEFAULT ALLOW
