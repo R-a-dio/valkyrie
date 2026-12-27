@@ -92,6 +92,8 @@ func newFFmpegCmdFile(ctx context.Context, name string, args []string) (*ffmpeg,
 		return nil, err
 	}
 
+	// TODO: use this method of passing the FD to ffmpeg instead of opening from /proc
+	// args = append(args, "-y", "-fd", "3", "fd:")
 	args = append(args, "-y", "/proc/self/fd/3")
 
 	// prepare the os/exec command and give us access to output
