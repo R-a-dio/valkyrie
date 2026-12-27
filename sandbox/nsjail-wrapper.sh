@@ -129,7 +129,8 @@ nsjail_wrap() {
         a="${_WRAP_ARGS[$i]}"
         if [[ "$a" == "-i" ]] && (( i + 1 < n )); then
             nb="${_WRAP_ARGS[$((i + 1))]}"
-            if [[ "$nb" != "-" ]]; then
+            # Only if the file exists.
+            if [[ -e "$nb" ]]; then
                 inputs+=("$nb")
                 i=$((i + 1))
             fi
