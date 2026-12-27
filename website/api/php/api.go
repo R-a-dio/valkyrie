@@ -236,6 +236,10 @@ func (a *API) getSearch(w http.ResponseWriter, r *http.Request) {
 		offset = 0
 	}
 
+	if limit < 0 {
+		limit = 1
+	}
+
 	ctx := r.Context()
 	// key from the url router, query is part of the url
 	query := chi.URLParamFromCtx(ctx, "query")
