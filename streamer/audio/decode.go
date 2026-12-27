@@ -4,12 +4,12 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 
 	"github.com/R-a-dio/valkyrie/errors"
 	"github.com/justincormack/go-memfd"
 	"go.opentelemetry.io/otel"
+	"go.opentelemetry.io/otel/attribute"
 )
 
 // DecodeFile decodes the filename given to an in-memory buffer as
@@ -28,6 +28,7 @@ func DecodeFile(ctx context.Context, filename string) (*MemoryBuffer, error) {
 }
 
 type ffmpeg struct {
+	Name   string
 	Cmd    *exec.Cmd
 	Stdout *MemoryBuffer
 	Stderr *memfd.Memfd
@@ -68,13 +69,17 @@ func newFFmpegCmd(ctx context.Context, name string, args []string) (*ffmpeg, err
 	cmd.Stdout = out.Memfd.File
 	// stderr is only used when an error is reported by exec.Cmd
 	cmd.Stderr = errOut.File
-	return &ffmpeg{Cmd: cmd, Stdout: out, Stderr: errOut}, nil
+	return &ffmpeg{Name: name, Cmd: cmd, Stdout: out, Stderr: errOut}, nil
 }
 
 func newFFmpegCmdFile(ctx context.Context, name string, args []string) (*ffmpeg, error) {
 	const op errors.Op = "streamer/audio.newFFmpegCmdFile"
 	ctx, span := otel.Tracer("").Start(ctx, string(op))
 	defer span.End()
+
+	span.SetAttributes(
+		attribute.String("filename", name),
+	)
 
 	out, err := NewMemoryBuffer(name, nil)
 	if err != nil {
@@ -87,10 +92,11 @@ func newFFmpegCmdFile(ctx context.Context, name string, args []string) (*ffmpeg,
 		return nil, err
 	}
 
-	args = append(args, "-y", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), out.Fd()))
+	args = append(args, "-y", "/proc/self/fd/3")
 
 	// prepare the os/exec command and give us access to output
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, out.Memfd.File)
 	//cmd.Stdout = out.Memfd.File
 	// stderr is only used when an error is reported by exec.Cmd
 	cmd.Stderr = errOut.File
