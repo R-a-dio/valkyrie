@@ -5,7 +5,7 @@
 POLICY valkyrie_ff_kill {
   KILL {
     // --- namespace / chroot escape primitives ---
-    mount, umount2, pivot_root, chroot,
+    mount, pivot_root, chroot,
     setns, unshare, setdomainname, sethostname,
     // --- capability / privilege escalation ---
     capset, setresuid, setresgid, setuid, setgid, setreuid, setregid,
@@ -20,9 +20,9 @@ POLICY valkyrie_ff_kill {
     init_module, finit_module, delete_module, setxattr, lsetxattr,
     fsetxattr, removexattr, lremovexattr, fremovexattr,
     // --- network (never needed; no iface exists anyway) ---
-    socket, socketpair, socketcall, connect, bind, listen, accept, accept4,
-    sendto, sendmsg, sendmmsg, send, recvfrom, recvmsg, recvmmsg, recv,
-    shutdown, getsockname, getpeername, setsockopt, getsockopt, socketpair2
+    socket, socketpair, connect, bind, listen, accept, accept4,
+    sendto, sendmsg, sendmmsg, recvfrom, recvmsg, recvmmsg,
+    shutdown, getsockname, getpeername, setsockopt, getsockopt
   }
 }
 USE valkyrie_ff_kill DEFAULT ALLOW
