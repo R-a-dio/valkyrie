@@ -93,11 +93,11 @@ which yields a handle to the same memfd. Then:
 4. valkyrie seeks its own memfd handle back to 0 and reads the result,
    exactly as it does today.
 
-Verified by `sandbox/test.sh` (argv rewrite, `--pass_fd`, fd survival across
-child processes) and by a real `/proc/<pid>/fd/<n>` open + rewrite on a Linux
-procfs in this environment. **What still needs validation on a real Linux box
-with nsjail** is the full jail round trip (ffmpeg inside nsjail writing into
-the passed memfd) — see the verification checklist.
+Verified end-to-end against a real nsjail by `sandbox/memfd-test.sh`, which
+plays valkyrie's role: it creates a real memfd, runs sandboxed ffmpeg writing
+into `/proc/<parent>/fd/<N>`, then reads the bytes back out of the jail.
+The wrapper-level argv rewrite (`--pass_fd`, fd survival across child
+processes) is covered by `sandbox/test.sh` (see below).
 
 ## Tests
 
@@ -108,6 +108,10 @@ real-binary discovery, input bind-mount construction, chroot flag,
 positional-arg handling (ffprobe `ProbeDuration`), stdin (`-i -`), the
 `/proc/.../fd/N` rewrite + `--pass_fd`, and fail-closed behavior. Run:
 `bash sandbox/test.sh`.
+
+`sandbox/memfd-test.sh` (real Linux + nsjail) exercises the full memfd-output
+jail round trip with a real ffmpeg, and doubles as a smoke test that lavfi /
+non-file `-i` specifiers are not mistaken for input paths.
 
 ## Verification checklist
 
