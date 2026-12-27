@@ -37,7 +37,7 @@ the *real* binaries (found by scanning `PATH`) inside an nsjail.
 | 4 | `streamer/audio/decode.go` `DecodeFile` / `jobs/verifier.go` | `ffmpeg -hide_banner -loglevel error -i <file> -f s16le ... -` | file | stdout |
 | 5 | `streamer/audio/replaygain.go` `DecodeFileGain` | `ffmpeg -i <file> -af loudnorm=... -f null -` then `ffmpeg -i <file> -af loudnorm=... -f s16le ... -` | file | stdout; **pass 1 JSON read from stderr** |
 | 6 | `streamer/audio/spectrum.go` `Spectrum` | `ffmpeg -nostdin -y -v error -hide_banner -i <file> -filter_complex ... -f webp -` | file | stdout |
-| 7 | `streamer/audio/metadata.go` `WriteMetadata` → `decode.go` `newFFmpegCmdFile` (song download) | `ffmpeg -hide_banner -loglevel error -i - -c:a copy [-metadata ...] -f <fmt> -y /proc/<pid>/fd/<n>` | **stdin** | **`/proc/<valkyrie-pid>/fd/<n>` memfd path** |
+| 7 | `streamer/audio/metadata.go` `WriteMetadata` → `decode.go` `newFFmpegCmdFile` (song download) | `ffmpeg -hide_banner -loglevel error -i - -c:a copy [-metadata ...] -f <fmt> -y /proc/self/fd/3` | **stdin** | **`/proc/self/fd/3` (fd 3 = memfd via `ExtraFiles`)** |
 
 Plus `streamer/audio/metadata.go` `DeleteID3Tags` (`id3v2`) — currently **dead
 code** (the `*exec.Cmd` is created but never run); no wrapper needed.
@@ -48,12 +48,12 @@ code** (the `*exec.Cmd` is created but never run); no wrapper needed.
   `ProbeDuration`) are bind-mounted **read-only** into the jail, at their
   absolute path. `-i -` means stdin, which passes straight through.
 - **outputs**: `-` means stdout, which passes through unmodified (valkyrie
-  feeds it into a memfd). The `-y /proc/<pid>/fd/<n>` case (song download) is
-  special: the path refers to a memfd in the **parent** process, which cannot
-  resolve inside the jail's PID namespace. The wrapper opens that fd itself
-  (it runs as valkyrie's direct child, same permissions as the raw ffmpeg
-  child had today), passes it through with nsjail `--pass_fd 200`, and
-  rewrites the argument to `/proc/self/fd/200`.
+  feeds it into a memfd). For song download, valkyrie puts the memfd in
+  `cmd.ExtraFiles` (so the child inherits it as **fd 3**) and passes the output
+  path `/proc/self/fd/3`. The wrapper **always** passes `--pass_fd 3`, so the
+  memfd survives into the jail; inside the jail, fd 3 *is* the memfd, so
+  `/proc/self/fd/3` resolves to it. If fd 3 is not open (any other
+  invocation), nsjail silently ignores `--pass_fd 3`, so it's harmless.
 - **stderr is data**: replaygain pass 1 parses loudnorm's JSON from stderr, so
   the wrapper never writes to the child's stderr and redirects *nsjail's* own
   logging to a file. stdout is unconverted; both fds pass through untouched.
@@ -70,34 +70,29 @@ code** (the `*exec.Cmd` is created but never run); no wrapper needed.
   (t7) and a focused trap probe for the after-create failure, `set -u`, and
   signal cases.
 
-## How the memfd output case works (the `/proc/<pid>/fd/<N>` trick)
+## How the memfd output case works (fd 3 via `ExtraFiles`)
 
 `WriteMetadata` (song download) tells ffmpeg to write into a *memfd owned by
-the valkyrie process*, using an output path of the form
-`/proc/<valkyrie-pid>/fd/<memfd-fd>`. Inside an nsjail there is a fresh PID
-namespace and a fresh `/proc`, so that path cannot resolve.
+the valkyrie process*. valkyrie puts the memfd as `cmd.ExtraFiles[0]`, which
+Go hands to the wrapper as **fd 3**, and passes the output path
+`/proc/self/fd/3`. Then:
 
-The wrapper preserves the exact same data flow valkyrie already relies on
-today (unsandboxed): a **direct same-uid child** of valkyrie opens
-`/proc/<valkyrie-pid>/fd/<n>` — a magic symlink into the parent's fd table —
-which yields a handle to the same memfd. Then:
-
-1. the wrapper opens that path itself (`exec 200<>"$last"`) while it is still
-   valkyrie's direct child — identical permissions to what the raw ffmpeg
-   child does today, so **no new /proc or ptrace requirement is introduced**;
-2. the argument is rewritten from `/proc/<valkyrie-pid>/fd/<n>` to
-   `/proc/self/fd/200` and `--pass_fd 200` is added, so nsjail keeps fd 200
-   open (same fd number) into the jailed ffmpeg;
-3. inside the jail, ffmpeg opens `/proc/self/fd/200` — its **own** inherited
-   fd, which is the same memfd — and writes there as usual;
-4. valkyrie seeks its own memfd handle back to 0 and reads the result,
+1. the wrapper **always** passes `--pass_fd 3`, so nsjail keeps fd 3 open
+   (same fd number) into the jailed ffmpeg;
+2. inside the jail, fd 3 *is* the memfd, so ffmpeg's `/proc/self/fd/3` —
+   its **own** inherited fd — resolves to it and writes there as usual;
+3. valkyrie seeks its own memfd handle back to 0 and reads the result,
    exactly as it does today.
 
+No argument rewriting or parent-fd opening is needed. In invocations where
+fd 3 isn't open, nsjail ignores `--pass_fd 3` (see nsjail's fd handling:
+`EBADF` is treated as "nothing to pass"), so the flag is harmless everywhere.
+
 Verified end-to-end against a real nsjail by `sandbox/memfd-test.sh`, which
-plays valkyrie's role: it creates a real memfd, runs sandboxed ffmpeg writing
-into `/proc/<parent>/fd/<N>`, then reads the bytes back out of the jail.
-The wrapper-level argv rewrite (`--pass_fd`, fd survival across child
-processes) is covered by `sandbox/test.sh` (see below).
+plays valkyrie's role: it creates a real memfd, dup2s it onto fd 3, runs
+sandboxed ffmpeg writing into `/proc/self/fd/3`, then reads the bytes back
+out of the jail. The argv-level `--pass_fd 3` contract is covered by
+`sandbox/test.sh` (see below).
 
 ## Tests
 
@@ -106,8 +101,8 @@ the argv level with a fake nsjail + fake real binaries, invoked **bare via
 PATH** exactly as valkyrie will: stream/exit-code transparency, PATH-based
 real-binary discovery, input bind-mount construction, chroot flag,
 positional-arg handling (ffprobe `ProbeDuration`), stdin (`-i -`), the
-`/proc/.../fd/N` rewrite + `--pass_fd`, and fail-closed behavior. Run:
-`bash sandbox/test.sh`.
+unconditional `--pass_fd 3` + untouched output path, and fail-closed
+behavior. Run: `bash sandbox/test.sh`.
 
 `sandbox/memfd-test.sh` (real Linux + nsjail) exercises the full memfd-output
 jail round trip with a real ffmpeg, and doubles as a smoke test that lavfi /
@@ -124,7 +119,8 @@ unsandboxed run (same input, same golden output):
    (mp3/flac/ogg/m4a).
 4. Spectrum image (`Spectrum`).
 5. Song download (`GET /v1/song?key=...&id=...` → `WriteMetadata`) — exercises
-   the `pass_fd` memfd-output path for `.mp3` (and the ipod muxer for `.m4a`).
+   the fd-3 `pass_fd` memfd-output path for `.mp3` (and the ipod muxer for
+   `.m4a`).
 6. Cancel-test a probe mid-run (2s context) and confirm no leaked jails/
    scratch dirs.
 7. Confirm a decode runs with the seccomp policy in place and that a

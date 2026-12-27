@@ -96,11 +96,14 @@ nsjail_wrap() {
     done
 
     # nsjail base: ONCE mode, logs to file (never to our stderr).
+    # fd 3 is valkyrie's memfd (ExtraFiles[0]) for song-download output; if it
+    # isn't open, nsjail silently skips it, so always passing it is harmless.
     local -a nsj=(
         "nsjail" -Mo -q -l "$jlog"
         -C "$NSJAIL_CONF"
         -P "$NSJAIL_SECCOMP"
         -c "$jdir"
+        --pass_fd 3
     )
 
     # Read-only bind mounts of the system bits the dynamic binary needs.
@@ -161,22 +164,6 @@ nsjail_wrap() {
                 mkdir -p "$jdir/$(dirname -- "$rp")" 2>/dev/null || true
             fi
         done
-    fi
-
-    # Memfd output case (/proc/<pid>/fd/<N>): the path points into the parent,
-    # so open that fd here, pass it via --pass_fd, and rewrite the arg to
-    # /proc/self/fd/200 (same data flow valkyrie uses unsandboxed today).
-	#
-	# This only works if the memfd is the *last* argument!
-    if (( n > 0 )) && [[ "${_WRAP_ARGS[$((n - 1))]}" =~ ^/proc/[0-9]+/fd/[0-9]+$ ]]; then
-        local last="${_WRAP_ARGS[$((n - 1))]}"
-        [[ -e "$last" ]] || fail_closed "output fd path not accessible: $last"
-        if ! ( exec 200<>"$last" ) 2>/dev/null; then
-            fail_closed "cannot open output fd $last"
-        fi
-        exec 200<>"$last"
-        _WRAP_ARGS[$((n - 1))]="/proc/self/fd/200"
-        nsj+=(--pass_fd 200)
     fi
 
     # Writable scratch via tmpfs; nothing else in the jail is writable.

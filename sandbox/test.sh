@@ -69,10 +69,10 @@ else
   bad "t1 rc=$rc out=$(cat "$TMP/out1" 2>/dev/null) err=$(cat "$TMP/err1" 2>/dev/null)"
 fi
 
-if contains_line --pass_fd "$TMP/argv1"; then
-  bad "t1 unexpected --pass_fd in argv"
+if contains_line --pass_fd "$TMP/argv1" && contains_after --pass_fd "$TMP/argv1" "3"; then
+  ok "t1 always passes --pass_fd 3 (harmless when fd 3 is closed)"
 else
-  ok "t1 argv has no --pass_fd for stdout output"
+  bad "t1 missing --pass_fd 3; argv: $(cat "$TMP/argv1" 2>/dev/null)"
 fi
 if contains_after -R "$TMP/argv1" ".*$TMP/music/song.flac"; then
   ok "t1 input bind-mounted -R"
@@ -112,36 +112,20 @@ else
   bad "t3 rc=$rc argv=$(cat "$TMP/argv3" 2>/dev/null)"
 fi
 
-# Test 4: /proc/<pid>/fd/<N> output rewrite + --pass_fd. Open a real fd owned
-# by this shell, then run the wrapper as our direct child (mirrors
-# valkyrie -> ffmpeg). If opening /proc/<pid>/fd/<N> is possible here the
-# wrapper must rewrite + pass_fd; otherwise it must fail closed.
-exec {keepfd}<>"$TMP/music/song.flac"
-fixture="/proc/$$/fd/$keepfd"
-
-if ( exec 200<>"$fixture" ) 2>/dev/null; then
-  expect_rewrite=1
-else
-  expect_rewrite=0
-fi
+# Test 4: memfd output path (/proc/self/fd/3, valkyrie's ExtraFiles[0]) must
+# pass through UNCHANGED; the wrapper only adds --pass_fd 3.
+fixture="/proc/self/fd/3"
 
 PATH="$(run_path)" TMPDIR="$TMP" NSJAIL_RECORD="$TMP/argv4" \
   ffmpeg -hide_banner -loglevel error -i - -c:a copy -f flac -y "$fixture" >"$TMP/out4" 2>"$TMP/err4"
 rc=$?
 
-if [[ $expect_rewrite -eq 1 ]]; then
-  if contains_line --pass_fd "$TMP/argv4" && \
-     contains_after -y "$TMP/argv4" "/proc/self/fd/[0-9]\\+"; then
-    ok "t4 /proc openable: arg rewritten + --pass_fd present"
-  else
-    bad "t4 /proc openable: missing rewrite; argv=$(cat "$TMP/argv4" 2>/dev/null)"
-  fi
+if [[ $rc -eq 0 ]] && \
+   contains_after -y "$TMP/argv4" "/proc/self/fd/3" && \
+   contains_line --pass_fd "$TMP/argv4"; then
+  ok "t4 output path passed through unchanged + --pass_fd present"
 else
-  if [[ $rc -ne 0 ]] && [[ ! -e "$TMP/argv4" ]]; then
-    ok "t4 /proc not openable: failed closed (rc=$rc)"
-  else
-    bad "t4 /proc not openable: should have failed closed (rc=$rc)"
-  fi
+  bad "t4 rc=$rc argv=$(cat "$TMP/argv4" 2>/dev/null)"
 fi
 
 # Test 5: stdin passthrough (probeText: -i -).
