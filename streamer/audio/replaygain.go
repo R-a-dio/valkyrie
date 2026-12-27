@@ -91,6 +91,7 @@ func newFFmpegWithReplaygain(ctx context.Context, filename string) (*ffmpeg, err
 	}
 
 	span.SetAttributes(
+		attribute.String("filename", filename),
 		attribute.String("input_i", info.InputI),
 		attribute.String("input_tp", info.InputTp),
 		attribute.String("input_lra", info.InputLra),
