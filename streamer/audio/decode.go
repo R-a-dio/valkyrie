@@ -4,7 +4,6 @@ import (
 	"context"
 	"fmt"
 	"io"
-	"os"
 	"os/exec"
 
 	"github.com/R-a-dio/valkyrie/errors"
@@ -93,10 +92,11 @@ func newFFmpegCmdFile(ctx context.Context, name string, args []string) (*ffmpeg,
 		return nil, err
 	}
 
-	args = append(args, "-y", fmt.Sprintf("/proc/%d/fd/%d", os.Getpid(), out.Fd()))
+	args = append(args, "-y", "/proc/self/fd/3")
 
 	// prepare the os/exec command and give us access to output
 	cmd := exec.CommandContext(ctx, "ffmpeg", args...)
+	cmd.ExtraFiles = append(cmd.ExtraFiles, out.Memfd.File)
 	//cmd.Stdout = out.Memfd.File
 	// stderr is only used when an error is reported by exec.Cmd
 	cmd.Stderr = errOut.File
