@@ -749,6 +749,8 @@ var Stream = class {
     setButton = (text) => {
         let button = this.button();
         if (button) {
+            if (button.dataset.playPauseTextId)
+                button = document.getElementById(button.dataset.playPauseTextId);
             button.textContent = text;
         }
     }
