@@ -216,6 +216,7 @@ type Config struct {
 	DJImageMaxSize         func() int64
 	TelemetryProxyURL      func() string
 	BoothStreamURL         func() *url.URL
+	ProxyKickTimeout       func() config.Duration
 }
 
 func NewConfig(cfg config.Config) Config {
@@ -237,6 +238,9 @@ func NewConfig(cfg config.Config) Config {
 		}),
 		BoothStreamURL: config.Value(cfg, func(c config.Config) *url.URL {
 			return cfg.Conf().Manager.GuestProxyAddr.URL()
+		}),
+		ProxyKickTimeout: config.Value(cfg, func(c config.Config) config.Duration {
+			return cfg.Conf().Proxy.KickTimeoutDuration
 		}),
 	}
 }

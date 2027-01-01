@@ -5,6 +5,7 @@ import (
 	"html/template"
 	"net/http"
 	"slices"
+	"time"
 
 	radio "github.com/R-a-dio/valkyrie"
 	"github.com/R-a-dio/valkyrie/errors"
@@ -16,14 +17,15 @@ type ProxyInput struct {
 	middleware.Input
 	CSRFTokenInput template.HTML
 
-	Sources map[string][]radio.ProxySource
+	Sources     map[string][]radio.ProxySource
+	KickTimeout time.Duration
 }
 
 func (ProxyInput) TemplateBundle() string {
 	return "proxy"
 }
 
-func NewProxyInput(ps radio.ProxyService, r *http.Request) (*ProxyInput, error) {
+func NewProxyInput(ps radio.ProxyService, r *http.Request, kt time.Duration) (*ProxyInput, error) {
 	const op errors.Op = "website/admin.NewProxyInput"
 
 	sources, err := ps.ListSources(r.Context())
@@ -48,12 +50,13 @@ func NewProxyInput(ps radio.ProxyService, r *http.Request) (*ProxyInput, error) 
 		Input:          middleware.InputFromRequest(r),
 		CSRFTokenInput: csrf.TemplateField(r),
 		Sources:        sm,
+		KickTimeout:    kt,
 	}
 	return input, nil
 }
 
 func (s *State) GetProxy(w http.ResponseWriter, r *http.Request) {
-	input, err := NewProxyInput(s.Proxy, r)
+	input, err := NewProxyInput(s.Proxy, r, time.Duration(s.Config.ProxyKickTimeout()))
 	if err != nil {
 		s.errorHandler(w, r, err, "")
 		return
